@@ -51,19 +51,19 @@
           讓繁瑣的教務與考務流程，<br class="hidden sm:inline" />透過 AI 工具變得直覺且零失誤
         </h2>
         <p class="text-sm text-slate-300 leading-relaxed">
-          這裡收錄我在校務行政工作中，結合 AI 協作開發的免安裝網頁工具與自動化腳本。點擊下方卡片即可直接在瀏覽器開啟使用。
+          這裡收錄我在校務行政工作中，結合 AI 協作開發的免安裝網頁工具與自動化腳本。點擊下方卡片即可直接在瀏覽器開啟或複製使用。
         </p>
       </div>
     </section>
 
-    <!-- 工具卡片清單 -->
+    <!-- 區塊一：已上線互動網頁工具 -->
     <section class="space-y-4">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-black text-white flex items-center gap-2">
           <i data-lucide="layout-grid" class="w-4 h-4 text-sky-400"></i>
-          <span>已上線互動工具</span>
+          <span>已上線互動網頁工具</span>
         </h3>
-        <span class="text-xs text-slate-500 font-bold">目前收錄 2 項工具</span>
+        <span class="text-xs text-slate-500 font-bold">2 項工具</span>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -135,6 +135,54 @@
       </div>
     </section>
 
+    <!-- 區塊二：自動化書籤腳本 (Bookmarklets) -->
+    <section class="space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-black text-white flex items-center gap-2">
+          <i data-lucide="bookmark-check" class="w-4 h-4 text-amber-400"></i>
+          <span>自動化書籤腳本 (Bookmarklets)</span>
+        </h3>
+        <span class="text-xs text-slate-500 font-bold">1 項腳本</span>
+      </div>
+
+      <div class="bg-slate-900/90 border-2 border-slate-800 rounded-2xl p-6 shadow-xl">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div class="space-y-2 max-w-2xl">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                DOM 自動化擷取
+              </span>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300">
+                搭配段考看板使用
+              </span>
+            </div>
+            <h4 class="text-lg font-black text-white">
+              課表隨堂教師自動擷取書籤
+            </h4>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              在學校課表查詢網頁點擊此書籤，可依序選擇<strong>年段（高一～高三或全校 30 班）</strong>、<strong>星期</strong>與<strong>節次（支援段考領卷 1.2.3.5.6 節模式）</strong>，自動輪詢切換班級並將隨堂教師名單整理為 TSV 格式複製到剪貼簿，直接貼回《段考考務即時看板》即可完成匯入[cite: 3]。
+            </p>
+            <p class="text-[11px] text-slate-500">
+              💡 使用方式：點擊右側「複製書籤程式碼」，在瀏覽器新增書籤並將程式碼貼入「網址 (URL)」欄位即可。
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button onclick="copyBookmarklet()" id="copyBookmarkBtn"
+                    class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shadow-lg shadow-amber-500/20 transition flex items-center gap-1.5">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+              <span>複製書籤程式碼</span>
+            </button>
+            <a href="./bookmark.txt" target="_blank"
+               class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition flex items-center gap-1.5">
+              <i data-lucide="file-code" class="w-4 h-4"></i>
+              <span>檢視原始碼</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- 頁尾 -->
@@ -144,6 +192,29 @@
 
   <script>
     lucide.createIcons();
+
+    async function copyBookmarklet() {
+      const btn = document.getElementById('copyBookmarkBtn');
+      const originalHtml = btn.innerHTML;
+      try {
+        const res = await fetch('./bookmark.txt');
+        if (!res.ok) throw new Error('無法讀取 bookmark.txt');
+        const code = await res.text();
+        await navigator.clipboard.writeText(code.trim());
+        btn.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i><span>已複製到剪貼簿！</span>`;
+        btn.classList.remove('bg-amber-500', 'hover:bg-amber-400');
+        btn.classList.add('bg-emerald-500', 'hover:bg-emerald-400');
+        lucide.createIcons();
+        setTimeout(() => {
+          btn.innerHTML = originalHtml;
+          btn.classList.remove('bg-emerald-500', 'hover:bg-emerald-400');
+          btn.classList.add('bg-amber-500', 'hover:bg-amber-400');
+          lucide.createIcons();
+        }, 2200);
+      } catch (err) {
+        alert('複製失敗，請點擊「檢視原始碼」手動複製內容。');
+      }
+    }
   </script>
 </body>
 </html>
