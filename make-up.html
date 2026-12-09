@@ -1,0 +1,1599 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>補考考場計時看板 - 多任務考試倒數系統</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts: Noto Sans TC 與 JetBrains Mono (等寬數字防跳動) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    animation: {
+                        'pulse-fast': 'pulse 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'flash-alert': 'flashAlert 1s infinite alternate',
+                    },
+                    keyframes: {
+                        flashAlert: {
+                            '0%': { borderColor: '#ef4444', boxShadow: '0 0 0 0 rgba(239, 68, 68, 0.7)' },
+                            '100%': { borderColor: '#fca5a5', boxShadow: '0 0 25px 6px rgba(239, 68, 68, 0.45)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* 自訂捲軸與數字等寬設定 */
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+        /* 隱藏數字輸入框的上下箭頭 */
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { 
+            -webkit-appearance: none; 
+            margin: 0; 
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+        /* 呼吸燈邊框效果 (最後5分鐘) */
+        .danger-breathing {
+            animation: dangerBreath 1.8s infinite ease-in-out;
+        }
+        @keyframes dangerBreath {
+            0%, 100% { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.4); }
+            50% { box-shadow: 0 0 18px 4px rgba(239, 68, 68, 0.75); }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white">
+
+    <!-- ==================== 頂部導覽與即時系統時鐘 ==================== -->
+    <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-sm sticky top-0 z-30 transition-colors">
+        <div class="max-w-[1920px] mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row items-center justify-between gap-3">
+            
+            <!-- 左側：可編輯考場標題 -->
+            <div class="flex items-center gap-3 w-full lg:w-auto justify-between lg:justify-start">
+                <div class="flex items-center gap-2.5 group">
+                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-md shrink-0">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </span>
+                    <div class="relative">
+                        <input 
+                            type="text" 
+                            id="examRoomTitle" 
+                            value="補考考場計時看板" 
+                            title="點擊可直接修改考場或場次名稱"
+                            class="text-xl sm:text-2xl font-black tracking-tight bg-transparent border-b-2 border-transparent hover:border-slate-300 dark:hover:border-slate-700 focus:border-indigo-500 focus:outline-none px-1 py-0.5 transition-colors w-64 sm:w-80 text-slate-900 dark:text-white"
+                        />
+                        <span class="hidden sm:inline-block text-xs text-slate-400 dark:text-slate-500 ml-1">（點擊標題可編輯）</span>
+                    </div>
+                </div>
+            </div>
+            <!-- 右側：環境控制工具列（同步狀態、音效、主題切換、全螢幕） -->
+            <div class="flex items-center gap-2 flex-wrap justify-center">
+                <!-- 跨平台同步狀態與考場代碼切換 -->
+                <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80" title="輸入相同的考場代碼即可在不同電腦、平板或手機間即時同步">
+                    <span id="syncStatusDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+                    <span id="syncStatusText" class="text-xs">連線中</span>
+                    <span class="text-slate-300 dark:text-slate-700">|</span>
+                    <label for="syncRoomInput" class="text-xs text-slate-500 dark:text-slate-400">代碼:</label>
+                    <input 
+                        type="text" 
+                        id="syncRoomInput" 
+                        value="default"
+                        onchange="changeSyncRoom(this.value)"
+                        class="w-20 bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400 border border-slate-300 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
+                        title="修改考場代碼並按 Enter 切換同步頻道"
+                    />
+                </div>
+
+                <!-- 靜音開關 -->
+                <button id="muteToggleBtn" onclick="toggleMute()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition" title="開啟或關閉時間到提示音">
+                    <span id="muteIcon">🔔</span>
+                    <span id="muteText">音效開啟</span>
+                </button>
+
+                <!-- 測試鐘聲 -->
+                <button onclick="playExamChime(true)" class="px-3 py-2 rounded-xl text-sm font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition" title="試聽下課鐘聲提示音">
+                    🔊 試聽鐘聲
+                </button>
+
+                <!-- 深色/淺色模式切換 -->
+                <button id="themeToggleBtn" onclick="toggleTheme()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition" title="切換深色護眼模式或淺色高對比模式">
+                    <span id="themeIcon">☀️</span>
+                    <span id="themeText">淺色模式</span>
+                </button>
+
+                <!-- 全螢幕切換 -->
+                <button onclick="toggleFullScreen()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition" title="切換全螢幕投影顯示">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                    </svg>
+                    <span>全螢幕</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== 全域控制列 ==================== -->
+    <section class="bg-white/70 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800/80 backdrop-blur-sm">
+        <div class="max-w-[1920px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            
+            <!-- 左側：主要新增與批次操作 -->
+            <div class="flex flex-wrap items-center gap-2.5">
+                <button onclick="addNewTask()" class="flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] shadow-md shadow-indigo-600/20 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
+                    </svg>
+                    <span>新增補考學生</span>
+                </button>
+
+                <button onclick="openBatchModal()" class="flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/80 dark:hover:bg-indigo-900/80 border border-indigo-200 dark:border-indigo-800 active:scale-[0.98] transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                    </svg>
+                    <span>📋 批量匯入 (貼上Excel)</span>
+                </button>
+
+                <button onclick="startAllTasks()" class="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/80 dark:hover:bg-emerald-900/80 border border-emerald-300 dark:border-emerald-800 transition">
+                    <span>▶ 全部開始</span>
+                </button>
+
+                <button onclick="pauseAllTasks()" class="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-amber-700 dark:text-amber-300 bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/80 dark:hover:bg-amber-900/80 border border-amber-300 dark:border-amber-800 transition">
+                    <span>⏸ 全部暫停</span>
+                </button>
+            </div>
+
+            <!-- 右側：警示設定與快速管理 -->
+            <div class="flex flex-wrap items-center gap-2.5 text-sm">
+                <!-- 自訂黃色警示門檻 -->
+                <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <span class="text-slate-600 dark:text-slate-300 font-medium">⚠️ 黃燈提醒門檻：剩餘</span>
+                    <input 
+                        type="number" 
+                        id="warningThresholdInput" 
+                        min="1" 
+                        max="60" 
+                        value="10" 
+                        onchange="updateWarningThreshold(this.value)"
+                        class="w-12 text-center font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg py-0.5 text-amber-600 dark:text-amber-400 focus:outline-none focus:border-indigo-500"
+                    />
+                    <span class="text-slate-600 dark:text-slate-300 font-medium">分鐘</span>
+                </div>
+
+                <!-- 切換公告欄顯示 -->
+                <button id="toggleNoticeBtn" onclick="toggleNoticeBoard()" class="px-3 py-2 rounded-xl font-bold bg-slate-200/80 hover:bg-slate-300/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">
+                    📋 隱藏公告欄
+                </button>
+
+                <!-- 清除已完成 -->
+                <button onclick="clearFinishedTasks()" class="px-3 py-2 rounded-xl font-bold bg-slate-200/80 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-rose-950/70 text-slate-700 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 transition">
+                    🧹 清除已結束
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- ==================== 主內容區：考場黑板公告 + 學生計時網格 ==================== -->
+    <main class="flex-1 max-w-[1920px] w-full mx-auto px-4 sm:px-6 py-5 flex flex-col lg:flex-row gap-5 min-w-0">
+        
+        <!-- 左側／頂部：考場注意事項黑板公告欄 -->
+        <aside id="noticeBoardContainer" class="w-full lg:w-80 xl:w-96 shrink-0 flex flex-col">
+            <div class="bg-emerald-950 dark:bg-[#0c241b] text-emerald-50 rounded-2xl border-4 border-amber-800/80 dark:border-amber-900/90 shadow-xl p-5 flex flex-col h-full relative overflow-hidden">
+                <!-- 黑板粉筆裝飾線 -->
+                <div class="flex items-center justify-between border-b border-emerald-800/80 pb-3 mb-3">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xl">📌</span>
+                        <h2 class="text-lg sm:text-xl font-black tracking-wider text-amber-300">考場注意事項</h2>
+                    </div>
+                    <button onclick="toggleNoticeFontSize()" class="text-xs bg-emerald-900 hover:bg-emerald-800 text-emerald-200 px-2.5 py-1 rounded-lg border border-emerald-700 transition" title="放大或縮小公告文字">
+                        字體大小
+                    </button>
+                </div>
+
+                <!-- 可自由編輯的黑板文字區 -->
+                <textarea 
+                    id="noticeBoardText" 
+                    rows="8"
+                    placeholder="請在此輸入考場規則或提醒事項..."
+                    class="w-full flex-1 bg-transparent text-emerald-50 placeholder-emerald-600/70 focus:outline-none resize-none leading-relaxed font-medium text-lg sm:text-xl tracking-wide"
+                ></textarea>
+
+                <div class="mt-3 pt-2.5 border-t border-emerald-800/60 flex items-center justify-between text-xs text-emerald-400/80">
+                    <span>💡 點擊上方文字可直接編輯</span>
+                    <span>自動儲存中</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- 右側／主要區域：補考學生獨立計時卡片網格 -->
+        <section class="flex-1 flex flex-col min-w-0">
+            <!-- 狀態統計列 -->
+            <div id="statusSummaryBar" class="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-400">
+                <div class="flex items-center gap-4 font-medium">
+                    <span>目前考生總數：<strong id="totalCount" class="text-slate-900 dark:text-white text-base">0</strong> 人</span>
+                    <span>進行中：<strong id="runningCount" class="text-emerald-600 dark:text-emerald-400 text-base">0</strong> 人</span>
+                    <span>已結束：<strong id="finishedCount" class="text-rose-600 dark:text-rose-400 text-base">0</strong> 人</span>
+                </div>
+                <div class="text-xs text-slate-500">
+                    * 已啟用 Firebase 雲端即時同步，多裝置輸入相同「考場代碼」即可同步操作
+                </div>
+            </div>
+
+            <!-- 卡片動態網格容器 -->
+            <div id="tasksGrid" class="grid gap-5 flex-1 content-start">
+                <!-- 卡片將由 JavaScript 動態渲染 -->
+            </div>
+
+            <!-- 無任務時的空狀態提示 -->
+            <div id="emptyState" class="hidden flex-1 flex flex-col items-center justify-center bg-white/60 dark:bg-slate-900/40 rounded-3xl border-2 border-dashed border-slate-300 dark:border-slate-800 p-10 text-center my-4">
+                <div class="text-5xl mb-4">⏱️</div>
+                <h3 class="text-xl font-bold text-slate-800 dark:text-slate-200 mb-2">目前尚未建立任何補考計時任務</h3>
+                <p class="text-slate-500 dark:text-slate-400 max-w-md mb-6">點擊左上角的「新增補考學生」或「批量匯入 (貼上Excel)」快速建立考生的倒數計時。</p>
+                <div class="flex flex-wrap gap-3 justify-center">
+                    <button onclick="addNewTask()" class="px-5 py-2.5 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-500 shadow transition">
+                        ＋ 新增單一學生
+                    </button>
+                    <button onclick="openBatchModal()" class="px-5 py-2.5 rounded-xl font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950 dark:hover:bg-indigo-900 border border-indigo-200 dark:border-indigo-800 shadow-sm transition">
+                        📋 貼上 Excel 批量匯入
+                    </button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- ==================== 批量匯入考生視窗 (支援直接貼上 Excel) ==================== -->
+    <div id="batchImportModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl max-w-xl w-full p-6 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 mb-4">
+                <div class="flex items-center gap-2">
+                    <span class="text-2xl">📋</span>
+                    <h3 class="text-xl font-black text-slate-900 dark:text-white">批量製作補考學生卡片</h3>
+                </div>
+                <button onclick="closeBatchModal()" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <p class="text-sm text-slate-600 dark:text-slate-300 mb-3 leading-relaxed">
+                請直接從 Excel 複製多列資料並貼在下方（支援 Tab 分隔、空格或單欄，自動合併為如 <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-indigo-600 dark:text-indigo-400">703 - 06號</code>）：
+            </p>
+
+            <textarea 
+                id="batchPasteTextarea" 
+                rows="7"
+                placeholder="703&#9;06&#10;710&#9;25&#10;804&#9;07&#10;812&#9;01"
+                class="w-full font-mono text-base p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 resize-y mb-4"
+            ></textarea>
+
+            <!-- 統一預設考試時長 -->
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-100 dark:bg-slate-800/80 p-3.5 rounded-2xl mb-5 border border-slate-200 dark:border-slate-700/70">
+                <span class="text-sm font-bold text-slate-700 dark:text-slate-200">⏱️ 這批學生的考試時長：</span>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <button type="button" onclick="setBatchDurationInput(40)" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-700 hover:bg-indigo-600 hover:text-white text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 transition">40分</button>
+                    <button type="button" onclick="setBatchDurationInput(45)" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-700 hover:bg-indigo-600 hover:text-white text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 transition">45分</button>
+                    <button type="button" onclick="setBatchDurationInput(50)" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-700 hover:bg-indigo-600 hover:text-white text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 transition">50分</button>
+                    <button type="button" onclick="setBatchDurationInput(60)" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-700 hover:bg-indigo-600 hover:text-white text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 transition">60分</button>
+                    <div class="flex items-center gap-1 ml-1">
+                        <input 
+                            type="number" 
+                            id="batchDurationInput" 
+                            min="1" 
+                            max="300" 
+                            value="50"
+                            class="w-16 text-center font-bold py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400 focus:outline-none focus:border-indigo-500"
+                        />
+                        <span class="text-xs font-bold text-slate-600 dark:text-slate-300">分鐘</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+                <span id="batchPreviewCount" class="text-sm font-bold text-indigo-600 dark:text-indigo-400">
+                    目前偵測到 0 筆資料
+                </span>
+                <div class="flex items-center gap-2.5">
+                    <button onclick="closeBatchModal()" class="px-4 py-2.5 rounded-xl font-bold text-slate-600 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition">
+                        取消
+                    </button>
+                    <button onclick="confirmBatchImport()" class="px-5 py-2.5 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-500 shadow-md shadow-indigo-600/20 transition">
+                        ＋ 一鍵產生卡片
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 自訂確認／提示對話框 (取代 alert/confirm) ==================== -->
+    <div id="customModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+            <h3 id="modalTitle" class="text-xl font-black text-slate-900 dark:text-white mb-2">確認操作</h3>
+            <p id="modalMessage" class="text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">確定要執行此操作嗎？</p>
+            <div class="flex justify-end gap-3">
+                <button id="modalCancelBtn" onclick="closeModal()" class="px-4 py-2 rounded-xl font-bold text-slate-600 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition">
+                    取消
+                </button>
+                <button id="modalConfirmBtn" class="px-5 py-2 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-500 shadow transition">
+                    確定
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 右下角 Toast 輕量通知 ==================== -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- ==================== 核心邏輯腳本 ==================== -->
+    <script>
+        const STORAGE_KEY = 'makeup_exam_timer_state_v1';
+        const ROOM_KEY = 'makeup_exam_sync_room_v1';
+        const FIREBASE_RTDB_URL = 'https://mkup-exam-default-rtdb.firebaseio.com';
+        const PRESET_MINUTES = [30, 40, 45, 50, 60, 80, 90, 100];
+
+        let currentRoomId = 'default';
+        let cloudEventSource = null;
+        let cloudPollTimer = null;
+        let lastCloudPayloadHash = '';
+        let saveDebounceTimer = null;
+        let isApplyingRemoteUpdate = false;
+
+        let appState = {
+            examRoomTitle: '補考考場計時看板',
+            warningMinutes: 10,
+            isMuted: false,
+            isDark: true,
+            noticeVisible: true,
+            noticeFontSize: 'normal',
+            notice: '1. 請將手機關機並放置於講台前置物袋。\n2. 考試開始 15 分鐘後不得入場，未滿 30 分鐘不得交卷。\n3. 桌面僅限放置文具與准考證，嚴禁交談或左顧右盼。\n4. 鈴響後請立即停筆，靜候監考老師收卷。',
+            tasks: [],
+            updatedAt: 0
+        };
+
+        /**
+         * 初始化應用程式：讀取考場代碼、連接 Firebase 雲端同步並啟動高精準度時鐘引擎
+         */
+        window.onload = function () {
+            // 支援網址參數 ?room=xxx 或 LocalStorage 記憶考場代碼
+            const urlParams = new URLSearchParams(window.location.search);
+            const paramRoom = urlParams.get('room');
+            const savedRoom = localStorage.getItem(ROOM_KEY);
+            currentRoomId = sanitizeRoomId(paramRoom || savedRoom || 'default');
+            localStorage.setItem(ROOM_KEY, currentRoomId);
+
+            const roomInput = document.getElementById('syncRoomInput');
+            if (roomInput) roomInput.value = currentRoomId;
+
+            loadStateFromStorage();
+
+            // 同步 UI 控制項數值
+            const titleInput = document.getElementById('examRoomTitle');
+            titleInput.value = appState.examRoomTitle;
+            titleInput.addEventListener('input', (e) => {
+                appState.examRoomTitle = e.target.value;
+                saveStateToStorage();
+            });
+
+            document.getElementById('warningThresholdInput').value = appState.warningMinutes;
+
+            const noticeTextarea = document.getElementById('noticeBoardText');
+            noticeTextarea.addEventListener('input', (e) => {
+                appState.notice = e.target.value;
+                saveStateToStorage();
+            });
+
+            const batchTextarea = document.getElementById('batchPasteTextarea');
+            if (batchTextarea) {
+                batchTextarea.addEventListener('input', updateBatchPreviewCount);
+            }
+
+            applyTheme();
+            updateMuteUI();
+            renderNoticeBoard();
+            renderTasks();
+
+            // 啟動 Firebase Realtime Database 即時同步
+            connectFirebaseSync();
+
+            // 啟動系統時鐘與高精準度倒數校時引擎
+            updateSystemClock();
+            setInterval(updateSystemClock, 250);
+            setInterval(tickTimers, 250);
+        };
+
+        /**
+         * 清理考場代碼字串（Firebase 路徑不允許 . # $ [ ] /）
+         */
+        function sanitizeRoomId(raw) {
+            const cleaned = String(raw || '').trim().replace(/[.#$\[\]\/\\]/g, '_');
+            return cleaned || 'default';
+        }
+
+        /**
+         * 切換雲端同步考場代碼
+         */
+        function changeSyncRoom(newRoomRaw) {
+            const sanitized = sanitizeRoomId(newRoomRaw);
+            currentRoomId = sanitized;
+            localStorage.setItem(ROOM_KEY, currentRoomId);
+            const roomInput = document.getElementById('syncRoomInput');
+            if (roomInput) roomInput.value = currentRoomId;
+
+            // 更新網址列參數方便複製分享給其他裝置
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('room', currentRoomId);
+                window.history.replaceState({}, '', url.toString());
+            } catch (e) {}
+
+            lastCloudPayloadHash = '';
+            connectFirebaseSync();
+            showToast(`🔄 已切換至考場同步代碼：「${currentRoomId}」`);
+        }
+
+        /**
+         * 更新頂部同步連線狀態燈號
+         */
+        function updateSyncStatusUI(state, text) {
+            const dot = document.getElementById('syncStatusDot');
+            const label = document.getElementById('syncStatusText');
+            if (!dot || !label) return;
+
+            label.textContent = text;
+            dot.className = 'w-2.5 h-2.5 rounded-full ';
+            if (state === 'connected') {
+                dot.className += 'bg-emerald-500';
+            } else if (state === 'syncing') {
+                dot.className += 'bg-sky-400 animate-ping';
+            } else if (state === 'error') {
+                dot.className += 'bg-rose-500';
+            } else {
+                dot.className += 'bg-amber-400 animate-pulse';
+            }
+        }
+
+        /**
+         * 建立與 Firebase Realtime Database 的即時監聽（REST SSE + 輪詢雙重備援）
+         */
+        function connectFirebaseSync() {
+            if (cloudEventSource) {
+                cloudEventSource.close();
+                cloudEventSource = null;
+            }
+            if (cloudPollTimer) {
+                clearInterval(cloudPollTimer);
+                cloudPollTimer = null;
+            }
+
+            updateSyncStatusUI('connecting', '連線中');
+            const dbEndpoint = `${FIREBASE_RTDB_URL}/rooms/${encodeURIComponent(currentRoomId)}.json`;
+
+            // 1. 先抓取一次最新雲端資料
+            fetchCloudStateOnce(dbEndpoint);
+
+            // 2. 使用 Server-Sent Events (SSE) 達成毫秒級跨裝置即時推播同步
+            if (typeof EventSource !== 'undefined') {
+                try {
+                    cloudEventSource = new EventSource(dbEndpoint);
+
+                    cloudEventSource.addEventListener('put', (event) => {
+                        updateSyncStatusUI('connected', '已同步');
+                        try {
+                            const payload = JSON.parse(event.data);
+                            if (payload && payload.path === '/' && payload.data) {
+                                applyRemoteState(payload.data);
+                            } else if (payload && payload.path !== '/') {
+                                // 若為局部路徑更新，重新拉取完整狀態確保一致性
+                                fetchCloudStateOnce(dbEndpoint);
+                            }
+                        } catch (err) {
+                            console.warn('解析雲端推播資料失敗:', err);
+                        }
+                    });
+
+                    cloudEventSource.addEventListener('patch', () => {
+                        updateSyncStatusUI('connected', '已同步');
+                        fetchCloudStateOnce(dbEndpoint);
+                    });
+
+                    cloudEventSource.onerror = () => {
+                        updateSyncStatusUI('connecting', '重連中');
+                    };
+                } catch (e) {
+                    console.warn('SSE 連線失敗，切換為輪詢模式:', e);
+                }
+            }
+
+            // 3. 每 4 秒背景保底校對一次，避免行動裝置休眠斷線漏接
+            cloudPollTimer = setInterval(() => {
+                fetchCloudStateOnce(dbEndpoint, true);
+            }, 4000);
+        }
+
+        /**
+         * 主動從 Firebase 讀取最新考場狀態
+         */
+        async function fetchCloudStateOnce(dbEndpoint, isSilent = false) {
+            try {
+                const res = await fetch(dbEndpoint, { cache: 'no-store' });
+                if (!res.ok) {
+                    throw new Error(`HTTP ${res.status}`);
+                }
+                const remoteData = await res.json();
+                updateSyncStatusUI('connected', '已同步');
+
+                if (remoteData && typeof remoteData === 'object') {
+                    applyRemoteState(remoteData);
+                } else if (!isSilent && appState.tasks.length > 0) {
+                    // 雲端尚無資料但本機有任務時，主動上傳初始化雲端
+                    pushStateToFirebase();
+                }
+            } catch (err) {
+                console.warn('讀取 Firebase 失敗:', err);
+                updateSyncStatusUI('error', '離線/權限受限');
+            }
+        }
+
+        /**
+         * 套用從其他裝置同步過來的雲端狀態
+         */
+        function applyRemoteState(remoteData) {
+            if (!remoteData || typeof remoteData !== 'object') return;
+
+            // 比對資料指紋，避免重複重繪造成輸入框游標跳動
+            const incomingHash = JSON.stringify({
+                examRoomTitle: remoteData.examRoomTitle,
+                warningMinutes: remoteData.warningMinutes,
+                notice: remoteData.notice,
+                tasks: remoteData.tasks || []
+            });
+            if (incomingHash === lastCloudPayloadHash) return;
+            lastCloudPayloadHash = incomingHash;
+
+            isApplyingRemoteUpdate = true;
+            try {
+                const now = Date.now();
+                appState.examRoomTitle = remoteData.examRoomTitle ?? appState.examRoomTitle;
+                appState.warningMinutes = remoteData.warningMinutes ?? appState.warningMinutes;
+                appState.notice = remoteData.notice ?? appState.notice;
+                appState.updatedAt = remoteData.updatedAt || now;
+
+                const incomingTasks = Array.isArray(remoteData.tasks) ? remoteData.tasks : [];
+                incomingTasks.forEach(task => {
+                    if (task.status === 'running' && task.endTimestamp) {
+                        const diffSec = (task.endTimestamp - now) / 1000;
+                        if (diffSec <= 0) {
+                            task.remainingSeconds = 0;
+                            task.status = 'finished';
+                        } else {
+                            task.remainingSeconds = diffSec;
+                        }
+                    }
+                });
+                appState.tasks = incomingTasks;
+
+                // 同步寫入本機備份
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+                } catch (e) {}
+
+                // 更新畫面（若使用者正在輸入標題或黑板公告，避免覆蓋正在打字的欄位）
+                const titleInput = document.getElementById('examRoomTitle');
+                if (titleInput && document.activeElement !== titleInput) {
+                    titleInput.value = appState.examRoomTitle;
+                }
+
+                const warnInput = document.getElementById('warningThresholdInput');
+                if (warnInput && document.activeElement !== warnInput) {
+                    warnInput.value = appState.warningMinutes;
+                }
+
+                const noticeTextarea = document.getElementById('noticeBoardText');
+                if (noticeTextarea && document.activeElement !== noticeTextarea) {
+                    noticeTextarea.value = appState.notice;
+                }
+
+                renderTasks();
+            } finally {
+                isApplyingRemoteUpdate = false;
+            }
+        }
+
+        /**
+         * 將最新狀態推送至 Firebase Realtime Database
+         */
+        async function pushStateToFirebase() {
+            if (isApplyingRemoteUpdate) return;
+            updateSyncStatusUI('syncing', '同步中');
+
+            const syncPayload = {
+                examRoomTitle: appState.examRoomTitle,
+                warningMinutes: appState.warningMinutes,
+                notice: appState.notice,
+                tasks: appState.tasks,
+                updatedAt: Date.now()
+            };
+
+            lastCloudPayloadHash = JSON.stringify({
+                examRoomTitle: syncPayload.examRoomTitle,
+                warningMinutes: syncPayload.warningMinutes,
+                notice: syncPayload.notice,
+                tasks: syncPayload.tasks
+            });
+
+            const dbEndpoint = `${FIREBASE_RTDB_URL}/rooms/${encodeURIComponent(currentRoomId)}.json`;
+            try {
+                const res = await fetch(dbEndpoint, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(syncPayload)
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                updateSyncStatusUI('connected', '已同步');
+            } catch (err) {
+                console.warn('推送至 Firebase 失敗:', err);
+                updateSyncStatusUI('error', '同步失敗');
+            }
+        }
+
+        /**
+         * 讀取 LocalStorage 狀態並校準進行中的計時器
+         */
+        function loadStateFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    appState = { ...appState, ...parsed };
+                    const now = Date.now();
+                    if (Array.isArray(appState.tasks)) {
+                        appState.tasks.forEach(task => {
+                            if (task.status === 'running' && task.endTimestamp) {
+                                const diffSec = (task.endTimestamp - now) / 1000;
+                                if (diffSec <= 0) {
+                                    task.remainingSeconds = 0;
+                                    task.status = 'finished';
+                                } else {
+                                    task.remainingSeconds = diffSec;
+                                }
+                            }
+                        });
+                    } else {
+                        appState.tasks = [];
+                    }
+                }
+            } catch (e) {
+                console.warn('讀取儲存狀態失敗:', e);
+            }
+        }
+
+        /**
+         * 儲存狀態至 LocalStorage 並同步至 Firebase 雲端資料庫
+         */
+        function saveStateToStorage() {
+            try {
+                appState.updatedAt = Date.now();
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (e) {
+                console.warn('儲存狀態失敗:', e);
+            }
+
+            if (isApplyingRemoteUpdate) return;
+            clearTimeout(saveDebounceTimer);
+            saveDebounceTimer = setTimeout(() => {
+                pushStateToFirebase();
+            }, 150);
+        }
+
+        /**
+         * 更新頂部即時系統日期與時間
+         */
+        function updateSystemClock() {
+            const now = new Date();
+            const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            const weekday = weekdays[now.getDay()];
+
+            const dateEl = document.getElementById('currentDateDisplay');
+            if (dateEl) {
+                dateEl.textContent = `${year}年${month}月${day}日 (週${weekday})`;
+            }
+
+            const timeEl = document.getElementById('currentTimeDisplay');
+            if (timeEl) {
+                timeEl.textContent = formatClockTime(now.getTime(), true);
+            }
+        }
+
+        /**
+         * 格式化時間戳為 HH:MM 或 HH:MM:SS
+         */
+        function formatClockTime(timestamp, includeSeconds = false) {
+            if (!timestamp) return '--:--';
+            const d = new Date(timestamp);
+            const h = String(d.getHours()).padStart(2, '0');
+            const m = String(d.getMinutes()).padStart(2, '0');
+            if (!includeSeconds) return `${h}:${m}`;
+            const s = String(d.getSeconds()).padStart(2, '0');
+            return `${h}:${m}:${s}`;
+        }
+
+        /**
+         * 格式化剩餘秒數為 MM:SS 或 HH:MM:SS
+         */
+        function formatCountdown(seconds) {
+            const total = Math.max(0, Math.ceil(seconds));
+            const hrs = Math.floor(total / 3600);
+            const mins = Math.floor((total % 3600) / 60);
+            const secs = total % 60;
+            if (hrs > 0) {
+                return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            }
+            return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        /**
+         * 判斷任務目前的警示階段
+         */
+        function getTaskPhase(task) {
+            if (task.status === 'finished' || task.remainingSeconds <= 0) return 'finished';
+            if (task.status === 'idle') return 'idle';
+            if (task.remainingSeconds <= 5 * 60) return 'danger';
+            if (task.remainingSeconds <= appState.warningMinutes * 60) return 'warning';
+            return 'normal';
+        }
+
+        /**
+         * 高精準度倒數計時更新循環
+         */
+        function tickTimers() {
+            const now = Date.now();
+            let hasStatusChanged = false;
+
+            appState.tasks.forEach(task => {
+                if (task.status === 'running' && task.endTimestamp) {
+                    const diffSec = (task.endTimestamp - now) / 1000;
+                    if (diffSec <= 0) {
+                        task.remainingSeconds = 0;
+                        task.status = 'finished';
+                        hasStatusChanged = true;
+                        playExamChime(false);
+                        showToast(`🔔 「${task.studentName || '未命名考生'}」考試時間到！`, 'danger');
+                    } else {
+                        task.remainingSeconds = diffSec;
+                        updateSingleCardDOM(task);
+                    }
+                }
+            });
+
+            if (hasStatusChanged) {
+                saveStateToStorage();
+                renderTasks();
+            }
+        }
+
+        /**
+         * 新增單一補考學生計時任務
+         */
+        function addNewTask() {
+            const idx = appState.tasks.length + 1;
+            const newTask = {
+                id: 'task_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                studentName: `考生 ${idx}`,
+                durationMinutes: 50,
+                remainingSeconds: 50 * 60,
+                status: 'idle',
+                startTimestamp: null,
+                endTimestamp: null,
+                expectedEndDisplay: null
+            };
+            appState.tasks.push(newTask);
+            saveStateToStorage();
+            renderTasks();
+            showToast(`＋ 已新增「${newTask.studentName}」計時卡片`);
+        }
+
+        /**
+         * 解析貼上的 Excel 多列文字
+         */
+        function parseBatchLines(rawText) {
+            if (!rawText) return [];
+            return rawText
+                .split(/\r?\n/)
+                .map(line => line.trim())
+                .filter(line => line.length > 0)
+                .map(line => {
+                    // 支援 Excel 複製的 Tab (\t) 或多個空白/逗號分隔
+                    const cols = line.split(/\t+|,+|\s{2,}|\s+/).map(c => c.trim()).filter(Boolean);
+                    if (cols.length >= 2) {
+                        const cls = cols[0];
+                        const seat = /^\d+$/.test(cols[1]) ? `${cols[1]}號` : cols[1];
+                        const rest = cols.slice(2).join(' ');
+                        return rest ? `${cls} - ${seat} ${rest}` : `${cls} - ${seat}`;
+                    }
+                    return cols[0];
+                });
+        }
+
+        function openBatchModal() {
+            const modal = document.getElementById('batchImportModal');
+            const textarea = document.getElementById('batchPasteTextarea');
+            textarea.value = '';
+            updateBatchPreviewCount();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => textarea.focus(), 50);
+        }
+
+        function closeBatchModal() {
+            const modal = document.getElementById('batchImportModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function setBatchDurationInput(mins) {
+            document.getElementById('batchDurationInput').value = mins;
+        }
+
+        function updateBatchPreviewCount() {
+            const raw = document.getElementById('batchPasteTextarea').value;
+            const parsed = parseBatchLines(raw);
+            document.getElementById('batchPreviewCount').textContent = `目前偵測到 ${parsed.length} 筆考生資料`;
+        }
+
+        function confirmBatchImport() {
+            const raw = document.getElementById('batchPasteTextarea').value;
+            const names = parseBatchLines(raw);
+            if (names.length === 0) {
+                showToast('請先貼上至少一筆班級座號資料');
+                return;
+            }
+
+            let mins = parseInt(document.getElementById('batchDurationInput').value, 10);
+            if (isNaN(mins) || mins < 1 || mins > 300) {
+                mins = 50;
+            }
+
+            const baseTime = Date.now();
+            names.forEach((name, i) => {
+                appState.tasks.push({
+                    id: `task_${baseTime}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+                    studentName: name,
+                    durationMinutes: mins,
+                    remainingSeconds: mins * 60,
+                    status: 'idle',
+                    startTimestamp: null,
+                    endTimestamp: null,
+                    expectedEndDisplay: null
+                });
+            });
+
+            saveStateToStorage();
+            renderTasks();
+            closeBatchModal();
+            showToast(`✅ 已成功批量建立 ${names.length} 張補考學生卡片！`);
+        }
+
+        /**
+         * 更新任務欄位（班級座號姓名）
+         */
+        function updateTaskField(id, field, value) {
+            const task = appState.tasks.find(t => t.id === id);
+            if (!task) return;
+            task[field] = value.trim() || '未命名考生';
+            saveStateToStorage();
+        }
+
+        /**
+         * 設定任務考試時長（分鐘）
+         */
+        function setTaskDuration(id, minutesVal) {
+            const mins = parseInt(minutesVal, 10);
+            if (isNaN(mins) || mins < 1 || mins > 300) {
+                showToast('請輸入 1 到 300 之間的分鐘數');
+                return;
+            }
+            const task = appState.tasks.find(t => t.id === id);
+            if (!task) return;
+            task.durationMinutes = mins;
+            task.remainingSeconds = mins * 60;
+            task.status = 'idle';
+            task.startTimestamp = null;
+            task.endTimestamp = null;
+            task.expectedEndDisplay = null;
+            saveStateToStorage();
+            renderTasks();
+        }
+
+        /**
+         * 開始／繼續單一任務計時
+         */
+        function startTask(id) {
+            const task = appState.tasks.find(t => t.id === id);
+            if (!task) return;
+
+            const now = Date.now();
+            if (task.status === 'finished' || task.remainingSeconds <= 0) {
+                task.remainingSeconds = task.durationMinutes * 60;
+                task.startTimestamp = now;
+            } else if (!task.startTimestamp) {
+                task.startTimestamp = now;
+            }
+
+            task.endTimestamp = now + task.remainingSeconds * 1000;
+            task.expectedEndDisplay = task.endTimestamp;
+            task.status = 'running';
+
+            saveStateToStorage();
+            renderTasks();
+        }
+
+        /**
+         * 暫停單一任務
+         */
+        function pauseTask(id) {
+            const task = appState.tasks.find(t => t.id === id);
+            if (!task || task.status !== 'running') return;
+
+            const now = Date.now();
+            task.remainingSeconds = Math.max(0, (task.endTimestamp - now) / 1000);
+            task.endTimestamp = null;
+            task.status = 'paused';
+
+            saveStateToStorage();
+            renderTasks();
+        }
+
+        /**
+         * 重設單一任務回原始設定分鐘數
+         */
+        function resetTask(id) {
+            const task = appState.tasks.find(t => t.id === id);
+            if (!task) return;
+
+            task.remainingSeconds = task.durationMinutes * 60;
+            task.status = 'idle';
+            task.startTimestamp = null;
+            task.endTimestamp = null;
+            task.expectedEndDisplay = null;
+
+            saveStateToStorage();
+            renderTasks();
+        }
+
+        /**
+         * 延長單一任務時間（+5 / +10 分鐘）
+         */
+        function extendTaskTime(id, extraMinutes) {
+            const task = appState.tasks.find(t => t.id === id);
+            if (!task) return;
+
+            const extraSec = extraMinutes * 60;
+            task.durationMinutes += extraMinutes;
+            task.remainingSeconds += extraSec;
+
+            if (task.status === 'running' && task.endTimestamp) {
+                task.endTimestamp += extraSec * 1000;
+                task.expectedEndDisplay = task.endTimestamp;
+            } else if (task.expectedEndDisplay) {
+                task.expectedEndDisplay += extraSec * 1000;
+            }
+
+            if (task.status === 'finished') {
+                task.status = 'paused';
+            }
+
+            saveStateToStorage();
+            renderTasks();
+            showToast(`⏱️ 已為「${task.studentName}」延長 ${extraMinutes} 分鐘`);
+        }
+
+        /**
+         * 刪除單一任務
+         */
+        function deleteTask(id) {
+            const task = appState.tasks.find(t => t.id === id);
+            if (!task) return;
+            openModal(
+                '刪除考生計時卡片',
+                `確定要刪除「${task.studentName}」的計時卡片嗎？`,
+                () => {
+                    appState.tasks = appState.tasks.filter(t => t.id !== id);
+                    saveStateToStorage();
+                    renderTasks();
+                    showToast('🗑️ 已刪除該考生卡片');
+                }
+            );
+        }
+
+        /**
+         * 批次操作：全部開始
+         */
+        function startAllTasks() {
+            const now = Date.now();
+            let startedCount = 0;
+            appState.tasks.forEach(task => {
+                if (task.status === 'idle' || task.status === 'paused') {
+                    if (!task.startTimestamp) {
+                        task.startTimestamp = now;
+                    }
+                    task.endTimestamp = now + task.remainingSeconds * 1000;
+                    task.expectedEndDisplay = task.endTimestamp;
+                    task.status = 'running';
+                    startedCount++;
+                }
+            });
+            saveStateToStorage();
+            renderTasks();
+            showToast(startedCount > 0 ? `▶ 已啟動 ${startedCount} 位考生的計時` : '目前沒有可啟動的待機或暫停考生');
+        }
+
+        /**
+         * 批次操作：全部暫停
+         */
+        function pauseAllTasks() {
+            const now = Date.now();
+            let pausedCount = 0;
+            appState.tasks.forEach(task => {
+                if (task.status === 'running') {
+                    task.remainingSeconds = Math.max(0, (task.endTimestamp - now) / 1000);
+                    task.endTimestamp = null;
+                    task.status = 'paused';
+                    pausedCount++;
+                }
+            });
+            saveStateToStorage();
+            renderTasks();
+            showToast(pausedCount > 0 ? `⏸ 已暫停 ${pausedCount} 位考生的計時` : '目前沒有正在進行中的計時');
+        }
+
+        /**
+         * 清除所有已結束的任務卡片
+         */
+        function clearFinishedTasks() {
+            const finishedCount = appState.tasks.filter(t => t.status === 'finished').length;
+            if (finishedCount === 0) {
+                showToast('目前沒有已結束的考生卡片');
+                return;
+            }
+            openModal(
+                '清除已結束卡片',
+                `確定要移除目前 ${finishedCount} 張「時間到（已結束）」的考生卡片嗎？`,
+                () => {
+                    appState.tasks = appState.tasks.filter(t => t.status !== 'finished');
+                    saveStateToStorage();
+                    renderTasks();
+                    showToast(`🧹 已清除 ${finishedCount} 張已結束卡片`);
+                }
+            );
+        }
+
+        /**
+         * 根據卡片數量決定響應式網格與字體大小（投影最佳化，採用 clamp 防止溢位）
+         */
+        function getResponsiveLayoutClasses(count) {
+            if (count === 1) {
+                return {
+                    grid: 'grid-cols-1 max-w-4xl mx-auto w-full',
+                    timerStyle: 'font-size: clamp(3.75rem, 11vw, 7.5rem);',
+                    studentInput: 'text-2xl sm:text-3xl',
+                    subjectInput: 'text-lg sm:text-xl',
+                    isCompact: false
+                };
+            } else if (count === 2) {
+                return {
+                    grid: 'grid-cols-1 md:grid-cols-2',
+                    timerStyle: 'font-size: clamp(3.25rem, 6.5vw, 5.75rem);',
+                    studentInput: 'text-xl sm:text-2xl',
+                    subjectInput: 'text-base sm:text-lg',
+                    isCompact: false
+                };
+            } else if (count <= 4) {
+                return {
+                    grid: 'grid-cols-1 md:grid-cols-2',
+                    timerStyle: 'font-size: clamp(3rem, 5.5vw, 4.75rem);',
+                    studentInput: 'text-xl',
+                    subjectInput: 'text-base',
+                    isCompact: false
+                };
+            } else {
+                // 5 位以上學生：緊湊高密度排列，自適應字級不撐破卡片
+                return {
+                    grid: 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4',
+                    timerStyle: 'font-size: clamp(2.5rem, 3.8vw, 3.75rem);',
+                    studentInput: 'text-lg',
+                    subjectInput: 'text-sm sm:text-base',
+                    isCompact: true
+                };
+            }
+        }
+
+        /**
+         * 完整渲染所有任務卡片
+         */
+        function renderTasks() {
+            const grid = document.getElementById('tasksGrid');
+            const emptyState = document.getElementById('emptyState');
+            const tasks = appState.tasks;
+
+            // 更新統計數據
+            document.getElementById('totalCount').textContent = tasks.length;
+            document.getElementById('runningCount').textContent = tasks.filter(t => t.status === 'running').length;
+            document.getElementById('finishedCount').textContent = tasks.filter(t => t.status === 'finished').length;
+
+            if (tasks.length === 0) {
+                grid.innerHTML = '';
+                grid.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            grid.classList.remove('hidden');
+            emptyState.classList.add('hidden');
+
+            const layout = getResponsiveLayoutClasses(tasks.length);
+            grid.className = `grid gap-5 flex-1 content-start min-w-0 ${layout.grid}`;
+
+            grid.innerHTML = tasks.map(task => buildTaskCardHTML(task, layout)).join('');
+        }
+
+        /**
+         * 建立單張任務卡片的 HTML
+         */
+        function buildTaskCardHTML(task, layout) {
+            const phase = getTaskPhase(task);
+            const totalSec = task.durationMinutes * 60;
+            const progressPercent = totalSec > 0 ? Math.min(100, Math.max(0, (task.remainingSeconds / totalSec) * 100)) : 0;
+
+            // 依據不同階段配置配色與徽章
+            let cardBorderClass = 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900';
+            let timerColorClass = 'text-slate-900 dark:text-white';
+            let progressBarClass = 'bg-indigo-600 dark:bg-indigo-500';
+            let statusBadgeHTML = '';
+
+            if (phase === 'idle') {
+                statusBadgeHTML = `<span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">⏸ 準備開考</span>`;
+            } else if (phase === 'normal') {
+                cardBorderClass = 'border-emerald-500/50 dark:border-emerald-500/40 bg-white dark:bg-slate-900 shadow-lg shadow-emerald-950/5';
+                timerColorClass = 'text-emerald-600 dark:text-emerald-400';
+                progressBarClass = 'bg-emerald-500';
+                statusBadgeHTML = task.status === 'paused'
+                    ? `<span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">⏸ 暫停中</span>`
+                    : `<span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">🟢 作答進行中</span>`;
+            } else if (phase === 'warning') {
+                cardBorderClass = 'border-amber-500 border-2 bg-amber-50/40 dark:bg-amber-950/20 shadow-lg shadow-amber-500/10';
+                timerColorClass = 'text-amber-600 dark:text-amber-400';
+                progressBarClass = 'bg-amber-500';
+                statusBadgeHTML = `<span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500 text-white">⚠️ 剩餘不足 ${appState.warningMinutes} 分鐘</span>`;
+            } else if (phase === 'danger') {
+                cardBorderClass = 'border-rose-500 border-2 bg-rose-50/50 dark:bg-rose-950/25 danger-breathing';
+                timerColorClass = 'text-rose-600 dark:text-rose-400';
+                progressBarClass = 'bg-rose-500';
+                statusBadgeHTML = `<span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-600 text-white animate-pulse">🚨 最後 5 分鐘衝刺</span>`;
+            } else if (phase === 'finished') {
+                cardBorderClass = 'border-rose-500 border-4 bg-rose-100/90 dark:bg-rose-950/80 animate-flash-alert';
+                timerColorClass = 'text-rose-600 dark:text-rose-400';
+                progressBarClass = 'bg-rose-600';
+                statusBadgeHTML = `<span class="px-2.5 py-1 rounded-lg text-xs font-black bg-rose-600 text-white">🔔 時間到</span>`;
+            }
+
+            // 預計結束時間顯示（暫停時加註提示）
+            let expectedEndStr = '--:--';
+            if (task.expectedEndDisplay) {
+                expectedEndStr = formatClockTime(task.expectedEndDisplay, false);
+                if (task.status === 'paused') {
+                    expectedEndStr += ' (暫停)';
+                }
+            }
+
+            return `
+            <article id="card_${task.id}" class="rounded-3xl border p-4 sm:p-5 flex flex-col justify-between transition-all duration-300 relative min-w-0 overflow-hidden box-border ${cardBorderClass}">
+                
+                <!-- 卡片頂部：學生班級座號姓名與刪除鈕 -->
+                <div class="flex items-start justify-between gap-2 mb-3 min-w-0">
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-2 mb-2 flex-wrap">
+                            <span id="badge_${task.id}">${statusBadgeHTML}</span>
+                            <span class="text-xs font-bold text-slate-400 dark:text-slate-500">總時長 ${task.durationMinutes} 分鐘</span>
+                        </div>
+                        <div class="min-w-0">
+                            <input 
+                                type="text" 
+                                value="${escapeHTML(task.studentName)}" 
+                                onchange="updateTaskField('${task.id}', 'studentName', this.value)"
+                                placeholder="輸入班級座號姓名"
+                                title="${escapeHTML(task.studentName)}"
+                                class="w-full font-black bg-transparent border-b border-transparent hover:border-slate-300 dark:hover:border-slate-700 focus:border-indigo-500 focus:outline-none text-slate-900 dark:text-white text-ellipsis overflow-hidden box-border ${layout.studentInput}"
+                            />
+                        </div>
+                    </div>
+
+                    <button onclick="deleteTask('${task.id}')" class="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition shrink-0" title="刪除此學生卡片">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- 開始時間與預計結束時間資訊列 -->
+                <div class="grid grid-cols-2 gap-2.5 bg-slate-100/90 dark:bg-slate-800/70 rounded-2xl p-3 mb-3 border border-slate-200/70 dark:border-slate-700/60 min-w-0">
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-xs font-bold text-slate-500 dark:text-slate-400">開考時間</span>
+                        <span class="font-mono text-base sm:text-xl font-extrabold text-slate-800 dark:text-slate-200 tabular-nums truncate">
+                            ${formatClockTime(task.startTimestamp, false)}
+                        </span>
+                    </div>
+                    <div class="flex flex-col border-l border-slate-300 dark:border-slate-700 pl-3 min-w-0">
+                        <span class="text-xs font-bold text-slate-500 dark:text-slate-400">預計結束時間</span>
+                        <span class="font-mono text-base sm:text-xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums truncate">
+                            ${expectedEndStr}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 超大倒數計時數字區（使用 clamp() 動態縮放，確保不超出卡片寬度） -->
+                <div class="my-2 text-center select-none overflow-hidden">
+                    ${phase === 'finished' ? `
+                        <div class="py-2">
+                            <div style="${layout.timerStyle}" class="font-mono font-black tracking-tight tabular-nums leading-none ${timerColorClass}">
+                                00:00
+                            </div>
+                            <div class="mt-2 text-base sm:text-xl font-black text-rose-600 dark:text-rose-300 tracking-wide">
+                                🛑 考試時間到，請停止作答！
+                            </div>
+                        </div>
+                    ` : `
+                        <div id="time_${task.id}" style="${layout.timerStyle}" class="font-mono font-black tracking-tight tabular-nums leading-none py-1 ${timerColorClass}">
+                            ${formatCountdown(task.remainingSeconds)}
+                        </div>
+                    `}
+                </div>
+
+                <!-- 視覺進度條 -->
+                <div class="w-full h-3 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden my-3">
+                    <div id="progress_${task.id}" class="h-full transition-all duration-300 rounded-full ${progressBarClass}" style="width: ${progressPercent}%"></div>
+                </div>
+
+                <!-- 時間設定快捷按鈕區（僅在未開始或重設狀態時展開，進行中收合保持畫面乾淨） -->
+                ${task.status === 'idle' ? `
+                    <div class="mb-3 pt-2 border-t border-slate-200/80 dark:border-slate-800">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-xs font-bold text-slate-500 dark:text-slate-400 mr-1">設定時長:</span>
+                            ${PRESET_MINUTES.map(m => `
+                                <button onclick="setTaskDuration('${task.id}', ${m})" class="px-2 py-1 rounded-lg text-xs font-bold transition ${task.durationMinutes === m ? 'bg-indigo-600 text-white' : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'}">
+                                    ${m}分
+                                </button>
+                            `).join('')}
+                            <div class="flex items-center gap-1 ml-auto">
+                                <input 
+                                    type="number" 
+                                    min="1" 
+                                    max="300" 
+                                    value="${task.durationMinutes}" 
+                                    onchange="setTaskDuration('${task.id}', this.value)"
+                                    class="w-14 text-center text-xs font-bold py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                                    title="自訂考試分鐘數"
+                                />
+                                <span class="text-xs text-slate-500">分</span>
+                            </div>
+                        </div>
+                    </div>
+                ` : ''}
+
+                <!-- 底部操作控制按鈕列 -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800">
+                    <div class="flex items-center gap-2">
+                        ${task.status === 'running' ? `
+                            <button onclick="pauseTask('${task.id}')" class="px-4 py-2 rounded-xl font-bold text-sm bg-amber-500 hover:bg-amber-400 text-white shadow transition">
+                                ⏸ 暫停
+                            </button>
+                        ` : `
+                            <button onclick="startTask('${task.id}')" class="px-4 py-2 rounded-xl font-bold text-sm bg-emerald-600 hover:bg-emerald-500 text-white shadow transition">
+                                ▶ ${task.status === 'paused' ? '繼續' : (task.status === 'finished' ? '重新開始' : '開始計時')}
+                            </button>
+                        `}
+
+                        <button onclick="resetTask('${task.id}')" class="px-3 py-2 rounded-xl font-bold text-sm bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition" title="重設回原始設定分鐘數">
+                            ↺ 重設
+                        </button>
+                    </div>
+
+                    <!-- 延長時間快捷按鈕 -->
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="extendTaskTime('${task.id}', 5)" class="px-2.5 py-2 rounded-xl font-bold text-xs bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/80 dark:hover:bg-indigo-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition" title="突發狀況或特殊生延長 5 分鐘">
+                            +5分
+                        </button>
+                        <button onclick="extendTaskTime('${task.id}', 10)" class="px-2.5 py-2 rounded-xl font-bold text-xs bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/80 dark:hover:bg-indigo-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition" title="突發狀況或特殊生延長 10 分鐘">
+                            +10分
+                        </button>
+                    </div>
+                </div>
+            </article>
+            `;
+        }
+
+        /**
+         * 局部高速更新倒數數字與進度條（每秒執行，避免整張卡片閃爍）
+         */
+        function updateSingleCardDOM(task) {
+            const timeEl = document.getElementById(`time_${task.id}`);
+            const progressEl = document.getElementById(`progress_${task.id}`);
+            if (!timeEl || !progressEl) {
+                renderTasks();
+                return;
+            }
+
+            // 檢查階段是否剛跨越門檻（例如從正常進入 10 分鐘黃燈，或進入 5 分鐘紅燈），若是則完整重繪該狀態
+            const currentPhase = getTaskPhase(task);
+            const cardEl = document.getElementById(`card_${task.id}`);
+            if (cardEl) {
+                const prevPhase = cardEl.dataset.phase;
+                if (prevPhase && prevPhase !== currentPhase) {
+                    renderTasks();
+                    return;
+                }
+                cardEl.dataset.phase = currentPhase;
+            }
+
+            timeEl.textContent = formatCountdown(task.remainingSeconds);
+
+            const totalSec = task.durationMinutes * 60;
+            const progressPercent = totalSec > 0 ? Math.min(100, Math.max(0, (task.remainingSeconds / totalSec) * 100)) : 0;
+            progressEl.style.width = `${progressPercent}%`;
+        }
+
+        /**
+         * 使用 Web Audio API 合成柔和清晰的校園下課鐘聲（無需外部音效檔）
+         */
+        function playExamChime(isTest = false) {
+            if (appState.isMuted && !isTest) return;
+
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+
+                // 經典四音階校園鐘聲頻率 (F4, A4, G4, C4 -> 轉高八度更清晰: F5, A5, G5, C5)
+                const notes = [
+                    { freq: 698.46, start: 0.0, duration: 0.9 },   // F5
+                    { freq: 880.00, start: 0.45, duration: 0.9 },  // A5
+                    { freq: 783.99, start: 0.9, duration: 0.9 },   // G5
+                    { freq: 523.25, start: 1.35, duration: 1.6 }   // C5
+                ];
+
+                notes.forEach(note => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(note.freq, now + note.start);
+
+                    // 柔和包絡線 (ADSR) 模擬鐘琴共鳴
+                    gain.gain.setValueAtTime(0.001, now + note.start);
+                    gain.gain.exponentialRampToValueAtTime(0.35, now + note.start + 0.04);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.duration);
+
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+
+                    osc.start(now + note.start);
+                    osc.stop(now + note.start + note.duration);
+                });
+
+                if (isTest) {
+                    showToast('🔊 正在播放考試結束提示鐘聲');
+                }
+            } catch (err) {
+                console.warn('瀏覽器限制自動播放音效，請先點擊頁面任意處:', err);
+            }
+        }
+
+        /**
+         * 切換靜音狀態
+         */
+        function toggleMute() {
+            appState.isMuted = !appState.isMuted;
+            saveStateToStorage();
+            updateMuteUI();
+            showToast(appState.isMuted ? '🔇 已切換為靜音模式' : '🔔 已開啟時間到鐘聲提醒');
+        }
+
+        function updateMuteUI() {
+            const icon = document.getElementById('muteIcon');
+            const text = document.getElementById('muteText');
+            if (appState.isMuted) {
+                icon.textContent = '🔇';
+                text.textContent = '已靜音';
+            } else {
+                icon.textContent = '🔔';
+                text.textContent = '音效開啟';
+            }
+        }
+
+        /**
+         * 切換深色（護眼投影）與淺色（高對比）模式
+         */
+        function toggleTheme() {
+            appState.isDark = !appState.isDark;
+            saveStateToStorage();
+            applyTheme();
+        }
+
+        function applyTheme() {
+            const html = document.documentElement;
+            const icon = document.getElementById('themeIcon');
+            const text = document.getElementById('themeText');
+
+            if (appState.isDark) {
+                html.classList.add('dark');
+                icon.textContent = '☀️';
+                text.textContent = '淺色模式';
+            } else {
+                html.classList.remove('dark');
+                icon.textContent = '🌙';
+                text.textContent = '深色投影';
+            }
+        }
+
+        /**
+         * 切換全螢幕模式
+         */
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => {
+                    showToast('無法進入全螢幕模式，請按鍵盤 F11 鍵');
+                });
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        /**
+         * 更新黃燈提醒門檻
+         */
+        function updateWarningThreshold(val) {
+            const mins = parseInt(val, 10);
+            if (!isNaN(mins) && mins >= 1 && mins <= 60) {
+                appState.warningMinutes = mins;
+                saveStateToStorage();
+                renderTasks();
+                showToast(`已將黃燈提醒門檻設為剩餘 ${mins} 分鐘`);
+            }
+        }
+
+        /**
+         * 黑板公告欄顯示/隱藏與字體大小切換
+         */
+        function renderNoticeBoard() {
+            const container = document.getElementById('noticeBoardContainer');
+            const textarea = document.getElementById('noticeBoardText');
+            const toggleBtn = document.getElementById('toggleNoticeBtn');
+
+            textarea.value = appState.notice;
+
+            if (appState.noticeVisible) {
+                container.classList.remove('hidden');
+                toggleBtn.textContent = '📋 隱藏公告欄';
+            } else {
+                container.classList.add('hidden');
+                toggleBtn.textContent = '📋 顯示公告欄';
+            }
+
+            if (appState.noticeFontSize === 'large') {
+                textarea.classList.remove('text-lg', 'sm:text-xl');
+                textarea.classList.add('text-2xl', 'sm:text-3xl');
+            } else {
+                textarea.classList.remove('text-2xl', 'sm:text-3xl');
+                textarea.classList.add('text-lg', 'sm:text-xl');
+            }
+        }
+
+        function toggleNoticeBoard() {
+            appState.noticeVisible = !appState.noticeVisible;
+            saveStateToStorage();
+            renderNoticeBoard();
+        }
+
+        function toggleNoticeFontSize() {
+            appState.noticeFontSize = appState.noticeFontSize === 'normal' ? 'large' : 'normal';
+            saveStateToStorage();
+            renderNoticeBoard();
+        }
+
+        /**
+         * 自訂確認視窗控制 (不使用 window.confirm)
+         */
+        let currentModalCallback = null;
+
+        function openModal(title, message, onConfirm) {
+            document.getElementById('modalTitle').textContent = title;
+            document.getElementById('modalMessage').textContent = message;
+            currentModalCallback = onConfirm;
+
+            const confirmBtn = document.getElementById('modalConfirmBtn');
+            confirmBtn.onclick = () => {
+                if (currentModalCallback) currentModalCallback();
+                closeModal();
+            };
+
+            const modal = document.getElementById('customModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('customModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            currentModalCallback = null;
+        }
+
+        /**
+         * 右下角輕量 Toast 通知
+         */
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+
+            const bgClass = type === 'danger'
+                ? 'bg-rose-600 text-white border-rose-400'
+                : 'bg-slate-800 dark:bg-slate-700 text-white border-slate-600';
+
+            toast.className = `px-4 py-3 rounded-xl shadow-xl border text-sm font-bold transition-all duration-300 transform translate-y-2 opacity-0 ${bgClass}`;
+            toast.textContent = message;
+
+            container.appendChild(toast);
+
+            // 進場動畫
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            // 3.5 秒後自動消失
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        /**
+         * HTML 字串跳脫防護
+         */
+        function escapeHTML(str) {
+            if (!str) return '';
+            return str
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+    </script>
+</body>
+</html>
