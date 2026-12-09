@@ -160,7 +160,7 @@
               課表隨堂教師自動擷取書籤
             </h4>
             <p class="text-xs text-slate-400 leading-relaxed">
-              在學校課表查詢網頁點擊此書籤，可依序選擇<strong>年段（高一～高三或全校 30 班）</strong>、<strong>星期</strong>與<strong>節次（支援段考領卷 1.2.3.5.6 節模式）</strong>，自動輪詢切換班級並將隨堂教師名單整理為 TSV 格式複製到剪貼簿，直接貼回《段考考務即時看板》即可完成匯入[cite: 3]。
+              在學校課表查詢網頁點擊此書籤，可依序選擇<strong>年段（高一～高三或全校 30 班）</strong>、<strong>星期</strong>與<strong>節次（支援段考領卷 1.2.3.5.6 節模式）</strong>，自動輪詢切換班級並將隨堂教師名單整理為 TSV 格式複製到剪貼簿，直接貼回《段考考務即時看板》即可完成匯入。
             </p>
             <p class="text-[11px] text-slate-500">
               💡 使用方式：點擊右側「複製書籤程式碼」，在瀏覽器新增書籤並將程式碼貼入「網址 (URL)」欄位即可。
@@ -173,7 +173,7 @@
               <i data-lucide="copy" class="w-4 h-4"></i>
               <span>複製書籤程式碼</span>
             </button>
-            <a href="./bookmark.txt" target="_blank"
+            <a href="./bookmarklet.txt" target="_blank"
                class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition flex items-center gap-1.5">
               <i data-lucide="file-code" class="w-4 h-4"></i>
               <span>檢視原始碼</span>
@@ -197,8 +197,8 @@
       const btn = document.getElementById('copyBookmarkBtn');
       const originalHtml = btn.innerHTML;
       try {
-        const res = await fetch('./bookmark.txt');
-        if (!res.ok) throw new Error('無法讀取 bookmark.txt');
+        const res = await fetch('./bookmarklet.txt');
+        if (!res.ok) throw new Error('無法讀取 bookmarklet.txt');
         const code = await res.text();
         await navigator.clipboard.writeText(code.trim());
         btn.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i><span>已複製到剪貼簿！</span>`;
