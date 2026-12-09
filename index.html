@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>校務行政 AI 使用與學習紀錄 | SUICAI-jhsh</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #090d16;
+      color: #f8fafc;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-indigo-500 selection:text-white">
+
+  <!-- 頂部導覽列 -->
+  <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-20">
+    <div class="max-w-5xl mx-auto px-5 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-500/25">
+          <i data-lucide="sparkles" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-black tracking-wide text-white">校務行政 AI 工具箱</h1>
+          <p class="text-xs text-slate-400">AI 輔助開發與教務行政自動化實作紀錄</p>
+        </div>
+      </div>
+      <a href="https://github.com/suicai-hakka/SUICAI-jhsh" target="_blank" rel="noopener noreferrer"
+         class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition flex items-center gap-2">
+        <i data-lucide="github" class="w-4 h-4"></i>
+        <span>檢視原始碼</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- 主要內容區 -->
+  <main class="max-w-5xl w-full mx-auto px-5 py-10 space-y-10 flex-1">
+
+    <!-- 歡迎橫幅 -->
+    <section class="bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/50 border border-slate-800 rounded-3xl p-7 sm:p-9 shadow-2xl relative overflow-hidden">
+      <div class="relative z-10 max-w-2xl space-y-3">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+          <i data-lucide="school" class="w-3.5 h-3.5"></i>
+          校務行政數位轉型實踐
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-black text-white leading-snug">
+          讓繁瑣的教務與考務流程，<br class="hidden sm:inline" />透過 AI 工具變得直覺且零失誤
+        </h2>
+        <p class="text-sm text-slate-300 leading-relaxed">
+          這裡收錄我在校務行政工作中，結合 AI 協作開發的免安裝網頁工具與自動化腳本。點擊下方卡片即可直接在瀏覽器開啟使用。
+        </p>
+      </div>
+    </section>
+
+    <!-- 工具卡片清單 -->
+    <section class="space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-black text-white flex items-center gap-2">
+          <i data-lucide="layout-grid" class="w-4 h-4 text-sky-400"></i>
+          <span>已上線互動工具</span>
+        </h3>
+        <span class="text-xs text-slate-500 font-bold">目前收錄 1 項工具</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <!-- 卡片 1：段考考務即時看板 -->
+        <a href="./examin.html"
+           class="group bg-slate-900/90 hover:bg-slate-900 border-2 border-slate-800 hover:border-indigo-500/70 rounded-2xl p-6 transition-all duration-200 shadow-xl flex flex-col justify-between">
+          <div>
+            <div class="flex items-start justify-between gap-4 mb-4">
+              <div class="w-12 h-12 rounded-xl bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 group-hover:scale-105 transition">
+                <i data-lucide="monitor-check" class="w-6 h-6"></i>
+              </div>
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                教務 / 考務管理
+              </span>
+            </div>
+
+            <h4 class="text-lg font-black text-white group-hover:text-indigo-300 transition mb-2">
+              段考考務即時看板
+            </h4>
+            <p class="text-xs text-slate-400 leading-relaxed mb-4">
+              專為高中段考考務中心設計的即時監控看板。支援直接匯入 <code class="text-emerald-300">.xlsx</code> 考程表、領卷／預備／考試倒數警示、三階段隨堂交接自動提醒，以及各考場即時監考教師查詢。
+            </p>
+          </div>
+
+          <div class="pt-4 border-t border-slate-800/80 flex items-center justify-between text-xs">
+            <div class="flex flex-wrap gap-1.5">
+              <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300">Excel 匯入</span>
+              <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300">三階段交接</span>
+              <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300">模擬測試</span>
+            </div>
+            <span class="font-bold text-indigo-400 group-hover:translate-x-1 transition flex items-center gap-1">
+              開啟看板 <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </span>
+          </div>
+        </a>
+
+        <!-- 預留擴充卡片：未來新工具範本 -->
+        <div class="bg-slate-950/60 border-2 border-dashed border-slate-800/80 rounded-2xl p-6 flex flex-col items-center justify-center text-center space-y-2 min-h-[220px]">
+          <div class="w-10 h-10 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500">
+            <i data-lucide="plus" class="w-5 h-5"></i>
+          </div>
+          <div class="text-sm font-bold text-slate-400">更多校務行政工具持續建置中</div>
+          <p class="text-xs text-slate-500 max-w-xs">
+            未來將陸續加入課表整理、成績統計分析與常用行政 Prompt 範本
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 頁尾 -->
+  <footer class="border-t border-slate-800/80 py-6 text-center text-xs text-slate-500">
+    <p>SUICAI-jhsh 校務行政 AI 使用與學習紀錄 • Hosted on GitHub Pages</p>
+  </footer>
+
+  <script>
+    lucide.createIcons();
+  </script>
+</body>
+</html>
